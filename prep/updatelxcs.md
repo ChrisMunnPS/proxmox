@@ -1,4 +1,4 @@
-# Proxmox VE LXC Updater (`update-lxcs.sh`) — Changes Summary
+# Proxmox VE LXC Updater (`update-lxcs.sh`) — Changes & Cron Setup
 
 ## Overview
 Updated the Proxmox VE LXC container updater script to support unattended `cron` execution, fix pipeline exit-code reporting, improve the `whiptail` skip menu (including an `ALL` toggle and clean handling of empty/all selections), and report when a container is already up to date.
@@ -11,11 +11,6 @@ Updated the Proxmox VE LXC container updater script to support unattended `cron`
   * `--skip-stopped`: Skips LXC containers that are not currently running.
   * `--exclude <ids>`: Excludes specific container IDs (comma- or space-separated).
   * `-h` / `--help`: Prints usage information.
-* Recommended scheduling via `crontab -e` using `flock` to prevent overlapping runs:
-  ```cron
-  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-  0 3 * * 0 /usr/bin/flock -n /var/lock/update-lxcs.lock /root/update-lxcs.sh --cron --skip-stopped >> /var/log/update-lxcs-cron.log 2>&1
-  ```
 
 ### 2. Fixed `whiptail` Selection & "Select All" Toggle
 * Added an `ALL` row to toggle all container skip checkboxes between `OFF` and `ON` before confirming.
@@ -32,3 +27,35 @@ Updated the Proxmox VE LXC container updater script to support unattended `cron`
 ### 5. Stopped Container & Cleanup Improvements
 * Tracked `was_stopped` per container so stopped containers that are started for updating still run post-update checks (`reboot-required` and `patchmon-agent` if present) before shutting back down.
 * Added a `trap cleanup EXIT` handler to remove the temporary `$UPDATE_OUTPUT` file automatically.
+
+---
+
+## Cron Job Setup
+
+1. Save the updated script to `/root/update-lxcs.sh` and make it executable:
+   ```bash
+   chmod +x /root/update-lxcs.sh
+   ```
+
+2. Test non-interactive execution manually first:
+   ```bash
+   /root/update-lxcs.sh --cron --skip-stopped
+   ```
+
+3. Open the `root` crontab on the Proxmox VE host:
+   ```bash
+   crontab -e
+   ```
+
+4. Add a `PATH` line and schedule entry using `/usr/bin/flock -n` so overlapping runs do not collide (example runs every Sunday at 03:00):
+   ```cron
+   PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+   0 3 * * 0 /usr/bin/flock -n /var/lock/update-lxcs.lock /root/update-lxcs.sh --cron --skip-stopped >> /var/log/update-lxcs-cron.log 2>&1
+   ```
+   Optional exclusion flag: add `--exclude 101,102` after `--skip-stopped` to skip specific container IDs.
+
+5. Verify the scheduled entry and inspect logs after a run:
+   ```bash
+   crontab -l
+   tail -n 30 /var/log/update-lxcs-cron.log
+   ```
